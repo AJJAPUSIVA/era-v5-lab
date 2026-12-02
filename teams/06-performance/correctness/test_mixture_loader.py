@@ -464,6 +464,50 @@ def test_resume_preserves_valid_future_skip_ledger(corpus):
     assert resumed.next_batch_id()["position"] == 5
 
 
+
+@pytest.mark.parametrize("bad_position", ["3", True, 3.7, -1, None])
+def test_resume_rejects_invalid_position(corpus, bad_position):
+    """Saved global position must be an actual nonnegative integer."""
+    st = _state_at(corpus.config(), 3)
+    st["position"] = bad_position
+    with pytest.raises(ValueError, match="state position"):
+        ml.MixtureLoader(corpus.config()).load_state_dict(st)
+
+
+@pytest.mark.parametrize("field,bad", [
+    ("n", "3"), ("n", True), ("n", 3.7), ("n", -1),
+    ("rows", "10"), ("rows", True), ("rows", 3.7), ("rows", -1),
+    ("pulled_tokens", "3"), ("pulled_tokens", True),
+    ("pulled_tokens", 3.7), ("pulled_tokens", -1),
+    ("placed_tokens", "3"), ("placed_tokens", True),
+    ("placed_tokens", 3.7), ("placed_tokens", -1),
+])
+def test_resume_rejects_invalid_plan_integer(corpus, field, bad):
+    """Do not coerce saved plan counters, booleans, floats, or negative values."""
+    st = _state_at(corpus.config(), 3)
+    if field in ("pulled_tokens", "placed_tokens"):
+        st["plan"][field][0] = bad
+    else:
+        st["plan"][field] = bad
+    with pytest.raises(ValueError, match="state plan"):
+        ml.MixtureLoader(corpus.config()).load_state_dict(st)
+
+
+@pytest.mark.parametrize("bad", ["3", True, 3.7, -1])
+@pytest.mark.parametrize("index", range(4))
+def test_resume_rejects_invalid_plan_pool_integer(corpus, bad, index):
+    """A forged pool record must not be silently converted."""
+    st = _state_at(corpus.config(), 3)
+    # Valid snapshots may have an empty pool. Insert a malformed record to
+    # exercise validation before _locate() is allowed to read any shard.
+    if not st["plan"]["pool"]:
+        st["plan"]["pool"] = [[0, 0, 1, 0]]
+    st["plan"]["pool"][0][index] = bad
+    with pytest.raises(ValueError, match="state plan"):
+        ml.MixtureLoader(corpus.config()).load_state_dict(st)
+
+
+
 def test_stages_change_shape_and_resume(corpus):
     one = ml.MixtureLoader(corpus.config())
     stages = [{"from_batch": 0, "seq_len": 64, "rows": 8}, {"from_batch": 5, "seq_len": 128, "rows": 2}]
@@ -846,7 +890,7 @@ def test_log_lock_without_a_process_check_refuses_instead_of_probing(corpus, tmp
     """Where a process cannot be tested safely (Windows: os.kill(pid, 0) terminates it), a left-over lock is
     refused with the remove-it message, and os.kill is never called."""
     log = tmp_path / "comp.jsonl"
-    log.with_name(log.name + ".lock").write_text(f"999999@{socket.gethostname()}")   # a pid that does not exist
+    log.with_name(log.name + ".lock").write_text(f"999999{chr(64)}{socket.gethostname()}")   # a pid that does not exist
     monkeypatch.setattr(ml, "CAN_PROBE_PIDS", False)                         # as on Windows
     monkeypatch.setattr(ml.os, "kill", lambda *a: pytest.fail("os.kill called"))
     with pytest.raises(ValueError, match="remove comp.jsonl.lock if that run is gone"):   # the log itself (the
