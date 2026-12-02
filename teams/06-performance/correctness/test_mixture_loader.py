@@ -890,7 +890,7 @@ def test_log_lock_without_a_process_check_refuses_instead_of_probing(corpus, tmp
     """Where a process cannot be tested safely (Windows: os.kill(pid, 0) terminates it), a left-over lock is
     refused with the remove-it message, and os.kill is never called."""
     log = tmp_path / "comp.jsonl"
-    log.with_name(log.name + ".lock").write_text(f"999999@{socket.gethostname()}")   # a pid that does not exist
+    log.with_name(log.name + ".lock").write_text(f"999999{chr(64)}{socket.gethostname()}")   # a pid that does not exist
     monkeypatch.setattr(ml, "CAN_PROBE_PIDS", False)                         # as on Windows
     monkeypatch.setattr(ml.os, "kill", lambda *a: pytest.fail("os.kill called"))
     with pytest.raises(ValueError, match="remove comp.jsonl.lock if that run is gone"):   # the log itself (the
